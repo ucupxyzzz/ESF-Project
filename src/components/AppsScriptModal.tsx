@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService } from '../services/storage';
+import { GOOGLE_APPS_SCRIPT_WEB_APP_URL } from '../config/appConfig';
 import { GOOGLE_APPS_SCRIPT_CODE } from '../data/appsScriptTemplate';
 import {
   signInWithGoogle,
@@ -265,6 +266,18 @@ export const AppsScriptModal: React.FC<AppsScriptModalProps> = ({
                     className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 hover:text-white cursor-pointer"
                   >
                     Simpan URL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextCfg = { ...config, webAppUrl: GOOGLE_APPS_SCRIPT_WEB_APP_URL };
+                      setConfig(nextCfg);
+                      StorageService.saveSyncConfig(nextCfg);
+                      onNotify('info', 'URL Default Dipulihkan', 'URL Web App dikembalikan ke konfigurasi default aplikasi.');
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-700/60 text-xs font-bold text-emerald-300 cursor-pointer"
+                  >
+                    URL Default
                   </button>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] text-slate-400 leading-relaxed">

@@ -38,16 +38,37 @@ export class AppsScriptSyncService {
         StorageService.saveSyncConfig(config);
       }
 
-      // Add timestamp to prevent browser cache
-      const fetchUrl = new URL(config.webAppUrl);
-      fetchUrl.searchParams.set('_t', Date.now().toString());
+      // Prefer same-origin proxy (/api/sheets-sync) to avoid CORS/302/extension issues
+      // and receive a ~5x smaller payload (raw BAST base64 stripped server-side).
+      // Fall back cleanly to direct Apps Script URL if running on static hosting.
+      let response: Response | null = null;
+      const proxyUrl = `/api/sheets-sync?url=${encodeURIComponent(config.webAppUrl)}&_t=${Date.now()}`;
+      try {
+        const proxyRes = await fetch(proxyUrl, {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        const contentType = proxyRes.headers.get('content-type') || '';
+        if (proxyRes.ok && contentType.includes('application/json')) {
+          response = proxyRes;
+        }
+      } catch (proxyErr) {
+        if ((proxyErr as any)?.name === 'AbortError') {
+          throw proxyErr;
+        }
+      }
 
-      const response = await fetch(fetchUrl.toString(), {
-        method: 'GET',
-        redirect: 'follow',
-        cache: 'no-store',
-        signal: controller.signal
-      });
+      if (!response) {
+        const fetchUrl = new URL(config.webAppUrl);
+        fetchUrl.searchParams.set('_t', Date.now().toString());
+        response = await fetch(fetchUrl.toString(), {
+          method: 'GET',
+          redirect: 'follow',
+          cache: 'no-store',
+          signal: controller.signal
+        });
+      }
 
       clearTimeout(timeoutId);
 
