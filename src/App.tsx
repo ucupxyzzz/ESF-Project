@@ -195,39 +195,50 @@ export default function App() {
     return currentUser.jobsite;
   }, [currentUser, selectedJobsiteFilter, isHO]);
 
-  // Realtime Automatic Synchronization (Polling every 5 seconds & on tab focus/visibility)
+  // Realtime Automatic Synchronization (Sequential polling every 5 seconds after completion & on tab focus/visibility)
   useEffect(() => {
     if (!currentUser || currentUser.role === 'developer') return;
 
     let isMounted = true;
     let isFetching = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNextSync = () => {
+      if (timerId) clearTimeout(timerId);
+      if (!isMounted) return;
+      timerId = setTimeout(() => {
+        if (document.visibilityState === 'visible') {
+          performSilentSync();
+        } else {
+          scheduleNextSync();
+        }
+      }, 5000);
+    };
 
     const performSilentSync = async () => {
-      if (isFetching) return;
+      if (isFetching || !isMounted) return;
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
       isFetching = true;
       try {
         const res = await AppsScriptSyncService.pullDataFromSheet(true);
-        if (isMounted && res.success) {
+        if (isMounted && res.success && res.hasChanged) {
           reloadAllData();
         }
       } catch (err) {
         // silent catch
       } finally {
         isFetching = false;
+        scheduleNextSync();
       }
     };
 
     // 1. Initial silent sync on mount
     performSilentSync();
 
-    // 2. Continuous lightweight background polling every 5 seconds
-    const intervalId = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        performSilentSync();
-      }
-    }, 5000);
-
-    // 3. Trigger immediate sync when user focuses window or returns to tab from Google Sheets
+    // 2. Trigger immediate sync when user focuses window or returns to tab from Google Sheets
     const handleFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
         performSilentSync();
@@ -239,7 +250,7 @@ export default function App() {
 
     return () => {
       isMounted = false;
-      clearInterval(intervalId);
+      if (timerId) clearTimeout(timerId);
       window.removeEventListener('focus', handleFocusOrVisible);
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
@@ -407,7 +418,9 @@ export default function App() {
       } else if (mod === 'populasi-toolbox') {
         itemKey = payload.noToolbox || payload.id;
       } else if (mod === 'peminjaman-tools') {
-        itemKey = payload.idPeminjaman || payload.noPeminjaman || payload.id;
+        const idPart = (payload.idPeminjaman || payload.noPeminjaman || '').trim();
+        const codePart = (payload.kodeAlat || '').trim();
+        itemKey = idPart && codePart ? `${idPart}_${codePart}` : (idPart || codePart || payload.id);
       } else if (mod === 'pengadaan-barang') {
         itemKey = payload.noPengadaan || payload.noPoPr || payload.id;
       } else if (mod === 'ba-kerusakan') {
@@ -461,7 +474,11 @@ export default function App() {
         }
         case 'peminjaman-tools': {
           const list = StorageService.getPeminjaman();
-          const updated = upsert(list, (p: PeminjamanItem) => p.idPeminjaman || p.noPeminjaman);
+          const updated = upsert(list, (p: PeminjamanItem) => {
+            const idPart = (p.idPeminjaman || p.noPeminjaman || '').trim();
+            const codePart = (p.kodeAlat || '').trim();
+            return idPart && codePart ? `${idPart}_${codePart}` : (idPart || codePart);
+          });
           StorageService.savePeminjaman(updated);
           setPeminjaman(updated);
           break;
@@ -636,7 +653,7 @@ export default function App() {
       return;
     }
 
-    const key =
+    let key =
       item.noRegistrasi ||
       item.noToolbox ||
       item.noPeminjaman ||
@@ -645,6 +662,11 @@ export default function App() {
       item.noOsr ||
       item.noBast ||
       item.id;
+    if (mod === 'peminjaman-tools') {
+      const loanId = String(item.idPeminjaman || item.noPeminjaman || '').trim();
+      const toolCode = String(item.kodeAlat || '').trim();
+      key = loanId && toolCode ? `${loanId}_${toolCode}` : (loanId || toolCode || item.id);
+    }
     const name =
       item.namaAsset ||
       item.namaToolbox ||
@@ -679,10 +701,11 @@ export default function App() {
       );
       reloadAllData();
 
-      // Push delete to Google Spreadsheet via Apps Script immediately
+      // Push delete to Google Spreadsheet via Apps Script immediately using the exact composite key when applicable
+      const deleteKeyToPush = res.deletedItemKey || itemToDelete.key;
       AppsScriptSyncService.pushDeleteToSheet(
         itemToDelete.module,
-        itemToDelete.key,
+        deleteKeyToPush,
         currentUser
       ).then(() => {
         // Re-fetch quietly to confirm spreadsheet state
@@ -725,8 +748,15 @@ export default function App() {
 
       // 1. Update local storage & state for peminjaman IMMEDIATELY
       const currentList = StorageService.getPeminjaman();
+      const targetIdPjm = (item.idPeminjaman || item.noPeminjaman || '').trim().toLowerCase();
+      const targetKode = (item.kodeAlat || '').trim().toLowerCase();
       const updatedList = currentList.map((p) => {
-        if (p.id === item.id || (p.idPeminjaman && p.idPeminjaman === item.idPeminjaman && p.kodeAlat === item.kodeAlat)) {
+        const pIdPjm = (p.idPeminjaman || p.noPeminjaman || '').trim().toLowerCase();
+        const pKode = (p.kodeAlat || '').trim().toLowerCase();
+        if (
+          (item.id && p.id === item.id) ||
+          (targetIdPjm && targetKode && pIdPjm === targetIdPjm && pKode === targetKode)
+        ) {
           return updatedItem;
         }
         return p;
@@ -735,7 +765,9 @@ export default function App() {
       setPeminjaman(updatedList);
 
       // Record pending item to guarantee resilience
-      const itemKey = `${updatedItem.idPeminjaman || updatedItem.noPeminjaman || ''}_${updatedItem.kodeAlat || ''}`;
+      const pjmIdPart = (updatedItem.idPeminjaman || updatedItem.noPeminjaman || '').trim();
+      const pjmCodePart = (updatedItem.kodeAlat || '').trim();
+      const itemKey = pjmIdPart && pjmCodePart ? `${pjmIdPart}_${pjmCodePart}` : (pjmIdPart || pjmCodePart || updatedItem.id);
       StorageService.recordPendingItem('peminjaman', itemKey, updatedItem);
 
       // 2. INTEGRASI MODUL POPULASI ASSET:
@@ -930,19 +962,22 @@ export default function App() {
     {
       key: 'status',
       header: 'Status (K)',
-      render: (row: PeminjamanItem) => (
-        <span
-          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-            row.status === 'Kembali'
-              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-              : row.status === 'Terlambat'
-              ? 'bg-rose-50 text-rose-700 border border-rose-200'
-              : 'bg-amber-50 text-amber-700 border border-amber-200'
-          }`}
-        >
-          {row.status || 'Dipinjam'}
-        </span>
-      )
+      render: (row: PeminjamanItem) => {
+        const st = (row.status || 'Dipinjam').trim().toLowerCase();
+        return (
+          <span
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+              st === 'kembali'
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : st === 'terlambat'
+                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                : 'bg-amber-50 text-amber-700 border border-amber-200'
+            }`}
+          >
+            {row.status || 'Dipinjam'}
+          </span>
+        );
+      }
     },
     { key: 'kondisiAwal', header: 'Kondisi Awal (L)' },
     {

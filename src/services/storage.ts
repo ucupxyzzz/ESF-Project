@@ -143,7 +143,7 @@ export class StorageService {
     }
     list = list.filter((x) => !(x.module === module && x.key.toLowerCase() === cleanKey) && Date.now() - x.time < 300000);
     list.push({ module, key: cleanKey, time: Date.now() });
-    localStorage.setItem('esf_deleted_keys_v1', JSON.stringify(list));
+    this.saveJsonSafe('esf_deleted_keys_v1', list);
   }
 
   static isDeletedKey(module: string, key: string): boolean {
@@ -262,141 +262,183 @@ export class StorageService {
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
   }
 
+  // --- IN-MEMORY CACHES (Guarantee realtime sync updates never lost on localStorage quota limits) ---
+  private static _assetsMemoryCache: AssetItem[] | null = null;
+  private static _toolboxesMemoryCache: ToolboxItem[] | null = null;
+  private static _peminjamanMemoryCache: PeminjamanItem[] | null = null;
+  private static _pengadaanMemoryCache: PengadaanItem[] | null = null;
+  private static _kerusakanMemoryCache: BaKerusakanItem[] | null = null;
+  private static _osrMemoryCache: OsrItem[] | null = null;
+  private static _bastMemoryCache: BaSerahTerimaItem[] | null = null;
+  private static _syncConfigCache: SyncConfig | null = null;
+  private static _attachmentCache: Map<string, string> = new Map();
+
+  private static saveJsonSafe(key: string, data: any): boolean {
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+      return true;
+    } catch (e) {
+      // Attempt to reclaim space from logs, obsolete pending queues, and bloated legacy BAST cache, then retry once
+      try {
+        const rawLogs = localStorage.getItem(STORAGE_KEYS.SYNC_LOGS);
+        if (rawLogs) {
+          const logs = JSON.parse(rawLogs);
+          if (Array.isArray(logs) && logs.length > 10) {
+            localStorage.setItem(STORAGE_KEYS.SYNC_LOGS, JSON.stringify(logs.slice(0, 10)));
+          }
+        }
+        localStorage.removeItem('esf_pending_items_v1');
+        const rawBast = localStorage.getItem(STORAGE_KEYS.BAST);
+        if (rawBast && rawBast.length > 500000 && key !== STORAGE_KEYS.BAST) {
+          localStorage.removeItem(STORAGE_KEYS.BAST);
+        }
+        localStorage.setItem(key, JSON.stringify(data));
+        return true;
+      } catch (retryErr) {
+        console.warn(`Storage quota exceeded for ${key}, serving live data from memory cache:`, retryErr);
+        return false;
+      }
+    }
+  }
+
   // --- DATA MODULES GETTERS & SETTERS ---
   static getAssets(): AssetItem[] {
+    if (this._assetsMemoryCache) return [...this._assetsMemoryCache];
     const raw = localStorage.getItem(STORAGE_KEYS.ASSETS);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.ASSETS, JSON.stringify(INITIAL_ASSETS));
-      return INITIAL_ASSETS;
+      this._assetsMemoryCache = INITIAL_ASSETS;
+      this.saveJsonSafe(STORAGE_KEYS.ASSETS, INITIAL_ASSETS);
+      return [...INITIAL_ASSETS];
     }
     try {
       const parsed: AssetItem[] = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : INITIAL_ASSETS;
+      const valid = Array.isArray(parsed) ? parsed : INITIAL_ASSETS;
+      this._assetsMemoryCache = valid;
+      return [...valid];
     } catch {
-      return INITIAL_ASSETS;
+      return [...INITIAL_ASSETS];
     }
   }
 
   static saveAssets(items: AssetItem[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.ASSETS, JSON.stringify(items));
-    } catch (e) {
-      console.warn('Storage error saveAssets:', e);
-    }
+    this._assetsMemoryCache = items;
+    this.saveJsonSafe(STORAGE_KEYS.ASSETS, items);
   }
 
   static getToolboxes(): ToolboxItem[] {
+    if (this._toolboxesMemoryCache) return [...this._toolboxesMemoryCache];
     const raw = localStorage.getItem(STORAGE_KEYS.TOOLBOXES);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.TOOLBOXES, JSON.stringify(INITIAL_TOOLBOXES));
-      return INITIAL_TOOLBOXES;
+      this._toolboxesMemoryCache = INITIAL_TOOLBOXES;
+      this.saveJsonSafe(STORAGE_KEYS.TOOLBOXES, INITIAL_TOOLBOXES);
+      return [...INITIAL_TOOLBOXES];
     }
     try {
       const parsed: ToolboxItem[] = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : INITIAL_TOOLBOXES;
+      const valid = Array.isArray(parsed) ? parsed : INITIAL_TOOLBOXES;
+      this._toolboxesMemoryCache = valid;
+      return [...valid];
     } catch {
-      return INITIAL_TOOLBOXES;
+      return [...INITIAL_TOOLBOXES];
     }
   }
 
   static saveToolboxes(items: ToolboxItem[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.TOOLBOXES, JSON.stringify(items));
-    } catch (e) {
-      console.warn('Storage error saveToolboxes:', e);
-    }
+    this._toolboxesMemoryCache = items;
+    this.saveJsonSafe(STORAGE_KEYS.TOOLBOXES, items);
   }
 
   static getPeminjaman(): PeminjamanItem[] {
+    if (this._peminjamanMemoryCache) return [...this._peminjamanMemoryCache];
     const raw = localStorage.getItem(STORAGE_KEYS.PEMINJAMAN);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.PEMINJAMAN, JSON.stringify(INITIAL_PEMINJAMAN));
-      return INITIAL_PEMINJAMAN;
+      this._peminjamanMemoryCache = INITIAL_PEMINJAMAN;
+      this.saveJsonSafe(STORAGE_KEYS.PEMINJAMAN, INITIAL_PEMINJAMAN);
+      return [...INITIAL_PEMINJAMAN];
     }
     try {
       const parsed: PeminjamanItem[] = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : INITIAL_PEMINJAMAN;
+      const valid = Array.isArray(parsed) ? parsed : INITIAL_PEMINJAMAN;
+      this._peminjamanMemoryCache = valid;
+      return [...valid];
     } catch {
-      return INITIAL_PEMINJAMAN;
+      return [...INITIAL_PEMINJAMAN];
     }
   }
 
   static savePeminjaman(items: PeminjamanItem[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PEMINJAMAN, JSON.stringify(items));
-    } catch (e) {
-      console.warn('Storage error savePeminjaman:', e);
-    }
+    this._peminjamanMemoryCache = items;
+    this.saveJsonSafe(STORAGE_KEYS.PEMINJAMAN, items);
   }
 
   static getPengadaan(): PengadaanItem[] {
+    if (this._pengadaanMemoryCache) return [...this._pengadaanMemoryCache];
     const raw = localStorage.getItem(STORAGE_KEYS.PENGADAAN);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.PENGADAAN, JSON.stringify(INITIAL_PENGADAAN));
-      return INITIAL_PENGADAAN;
+      this._pengadaanMemoryCache = INITIAL_PENGADAAN;
+      this.saveJsonSafe(STORAGE_KEYS.PENGADAAN, INITIAL_PENGADAAN);
+      return [...INITIAL_PENGADAAN];
     }
     try {
       const parsed: PengadaanItem[] = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : INITIAL_PENGADAAN;
+      const valid = Array.isArray(parsed) ? parsed : INITIAL_PENGADAAN;
+      this._pengadaanMemoryCache = valid;
+      return [...valid];
     } catch {
-      return INITIAL_PENGADAAN;
+      return [...INITIAL_PENGADAAN];
     }
   }
 
   static savePengadaan(items: PengadaanItem[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PENGADAAN, JSON.stringify(items));
-    } catch (e) {
-      console.warn('Storage error savePengadaan:', e);
-    }
+    this._pengadaanMemoryCache = items;
+    this.saveJsonSafe(STORAGE_KEYS.PENGADAAN, items);
   }
 
   static getKerusakan(): BaKerusakanItem[] {
+    if (this._kerusakanMemoryCache) return [...this._kerusakanMemoryCache];
     const raw = localStorage.getItem(STORAGE_KEYS.KERUSAKAN);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.KERUSAKAN, JSON.stringify(INITIAL_BA_KERUSAKAN));
-      return INITIAL_BA_KERUSAKAN;
+      this._kerusakanMemoryCache = INITIAL_BA_KERUSAKAN;
+      this.saveJsonSafe(STORAGE_KEYS.KERUSAKAN, INITIAL_BA_KERUSAKAN);
+      return [...INITIAL_BA_KERUSAKAN];
     }
     try {
       const parsed: BaKerusakanItem[] = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : INITIAL_BA_KERUSAKAN;
+      const valid = Array.isArray(parsed) ? parsed : INITIAL_BA_KERUSAKAN;
+      this._kerusakanMemoryCache = valid;
+      return [...valid];
     } catch {
-      return INITIAL_BA_KERUSAKAN;
+      return [...INITIAL_BA_KERUSAKAN];
     }
   }
 
   static saveKerusakan(items: BaKerusakanItem[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.KERUSAKAN, JSON.stringify(items));
-    } catch (e) {
-      console.warn('Storage error saveKerusakan:', e);
-    }
+    this._kerusakanMemoryCache = items;
+    this.saveJsonSafe(STORAGE_KEYS.KERUSAKAN, items);
   }
 
   static getOsr(): OsrItem[] {
+    if (this._osrMemoryCache) return [...this._osrMemoryCache];
     const raw = localStorage.getItem(STORAGE_KEYS.OSR);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.OSR, JSON.stringify(INITIAL_OSR));
-      return INITIAL_OSR;
+      this._osrMemoryCache = INITIAL_OSR;
+      this.saveJsonSafe(STORAGE_KEYS.OSR, INITIAL_OSR);
+      return [...INITIAL_OSR];
     }
     try {
       const parsed: OsrItem[] = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : INITIAL_OSR;
+      const valid = Array.isArray(parsed) ? parsed : INITIAL_OSR;
+      this._osrMemoryCache = valid;
+      return [...valid];
     } catch {
-      return INITIAL_OSR;
+      return [...INITIAL_OSR];
     }
   }
 
   static saveOsr(items: OsrItem[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.OSR, JSON.stringify(items));
-    } catch (e) {
-      console.warn('Storage error saveOsr:', e);
-    }
+    this._osrMemoryCache = items;
+    this.saveJsonSafe(STORAGE_KEYS.OSR, items);
   }
-
-  private static _bastMemoryCache: BaSerahTerimaItem[] | null = null;
-  private static _attachmentCache: Map<string, string> = new Map();
 
   static setAttachmentCache(key: string, val: string): void {
     if (!key || !val) return;
@@ -408,22 +450,22 @@ export class StorageService {
   }
 
   static getBast(): BaSerahTerimaItem[] {
+    if (this._bastMemoryCache) return [...this._bastMemoryCache];
     const raw = localStorage.getItem(STORAGE_KEYS.BAST);
     if (!raw) {
-      if (this._bastMemoryCache && this._bastMemoryCache.length > 0) {
-        return this._bastMemoryCache;
-      }
+      this._bastMemoryCache = INITIAL_BA_SERAH_TERIMA;
       this.saveBast(INITIAL_BA_SERAH_TERIMA);
-      return INITIAL_BA_SERAH_TERIMA;
+      return [...INITIAL_BA_SERAH_TERIMA];
     }
     try {
       const parsed: BaSerahTerimaItem[] = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        this._bastMemoryCache = parsed;
+        return [...parsed];
       }
-      return this._bastMemoryCache || INITIAL_BA_SERAH_TERIMA;
+      return [...INITIAL_BA_SERAH_TERIMA];
     } catch {
-      return this._bastMemoryCache || INITIAL_BA_SERAH_TERIMA;
+      return [...INITIAL_BA_SERAH_TERIMA];
     }
   }
 
@@ -485,7 +527,11 @@ export class StorageService {
       case 'peminjaman-tools': {
         const list = this.getPeminjaman();
         const target = list.find(x => x.id === id);
-        if (target) deletedKey = target.idPeminjaman || target.noPeminjaman || '';
+        if (target) {
+          const loanId = (target.idPeminjaman || target.noPeminjaman || '').trim();
+          const toolCode = (target.kodeAlat || '').trim();
+          deletedKey = loanId && toolCode ? `${loanId}_${toolCode}` : (loanId || toolCode);
+        }
         this.savePeminjaman(list.filter(x => x.id !== id));
         break;
       }
@@ -524,8 +570,18 @@ export class StorageService {
     }
 
     if (deletedKey) {
+      const scriptMod =
+        module === 'peminjaman-tools' ? 'peminjaman' :
+        module === 'populasi-asset' ? 'assets' :
+        module === 'populasi-toolbox' ? 'toolboxes' :
+        module === 'pengadaan-barang' ? 'pengadaan' :
+        module === 'ba-kerusakan' ? 'kerusakan' :
+        module === 'osr-tools' ? 'osr' :
+        module === 'ba-serah-terima' ? 'bast' : module;
       this.recordDeletedKey(module, deletedKey);
+      this.recordDeletedKey(scriptMod, deletedKey);
       this.removePendingItem(module, deletedKey);
+      this.removePendingItem(scriptMod, deletedKey);
     }
 
     this.addSyncLog({
@@ -547,6 +603,7 @@ export class StorageService {
 
   // --- SYNC CONFIG & LOGS ---
   static getSyncConfig(): SyncConfig {
+    if (this._syncConfigCache) return { ...this._syncConfigCache };
     const raw = localStorage.getItem(STORAGE_KEYS.SYNC_CONFIG);
     if (!raw) {
       const def: SyncConfig = {
@@ -555,23 +612,28 @@ export class StorageService {
         syncIntervalMinutes: 5,
         lastSyncStatus: 'idle'
       };
-      localStorage.setItem(STORAGE_KEYS.SYNC_CONFIG, JSON.stringify(def));
-      return def;
+      this._syncConfigCache = def;
+      this.saveJsonSafe(STORAGE_KEYS.SYNC_CONFIG, def);
+      return { ...def };
     }
     try {
       const parsed = JSON.parse(raw);
       if (!parsed.webAppUrl || !parsed.webAppUrl.trim().startsWith('http')) {
         parsed.webAppUrl = GOOGLE_APPS_SCRIPT_WEB_APP_URL;
-        localStorage.setItem(STORAGE_KEYS.SYNC_CONFIG, JSON.stringify(parsed));
+        this.saveJsonSafe(STORAGE_KEYS.SYNC_CONFIG, parsed);
       }
-      return parsed;
+      this._syncConfigCache = parsed;
+      return { ...parsed };
     } catch {
-      return { webAppUrl: GOOGLE_APPS_SCRIPT_WEB_APP_URL, autoSync: true, syncIntervalMinutes: 5 };
+      const fallback: SyncConfig = { webAppUrl: GOOGLE_APPS_SCRIPT_WEB_APP_URL, autoSync: true, syncIntervalMinutes: 5 };
+      this._syncConfigCache = fallback;
+      return { ...fallback };
     }
   }
 
   static saveSyncConfig(cfg: SyncConfig): void {
-    localStorage.setItem(STORAGE_KEYS.SYNC_CONFIG, JSON.stringify(cfg));
+    this._syncConfigCache = { ...cfg };
+    this.saveJsonSafe(STORAGE_KEYS.SYNC_CONFIG, cfg);
   }
 
   /**
@@ -712,70 +774,144 @@ export class StorageService {
     // 3. Peminjaman Tools (Kolom E adalah Jobsite: index 4)
     // ID Peminjaman (A) | Kode Alat (B) | Nama Asset (C) | Kategori (D) | Jobsite (E) | Peminjam (F) | Section/Departemen (G) | Tgl Pinjam (H) | Estimasi Kembali (I) | Tgl Realisasi Kembali (J) | Status (K) | Kondisi Awal (L) | Kondisi Akhir (M) | Keperluan (N)
     if (Array.isArray(sheetData.peminjaman)) {
-      const parsedPeminjaman: PeminjamanItem[] = sheetData.peminjaman.map((r: any, idx: number) => {
-        if (Array.isArray(r)) {
-          const idVal = String(r[0] || '').trim();
-          const kodeAlat = String(r[1] || '').trim();
-          const namaAsset = String(r[2] || '').trim();
-          const kategori = String(r[3] || 'Common Tools').trim();
-          const jobsite = String(r[4] || '').trim(); // Kolom E
-          const peminjam = String(r[5] || '').trim();
-          const section = String(r[6] || '').trim();
-          const tglPinjam = formatCellDate(r[7]);
-          const estimasiKembali = formatCellDate(r[8]);
-          const tglRealisasiKembali = formatCellDate(r[9]);
-          const status = String(r[10] || 'Dipinjam').trim();
-          const kondisiAwal = String(r[11] || 'Baik (Ready for Operation)').trim();
-          const kondisiAkhir = String(r[12] || '').trim();
-          const keperluan = String(r[13] || '').trim();
+      const getPjmCompositeKey = (p: Partial<PeminjamanItem>) => {
+        const loanId = String(p.idPeminjaman || p.noPeminjaman || '').trim().toLowerCase();
+        const toolCode = String(p.kodeAlat || '').trim().toLowerCase();
+        return loanId && toolCode ? `${loanId}_${toolCode}` : (loanId || toolCode);
+      };
 
-          return {
-            id: `pjm-live-${idx}-${idVal.replace(/[^a-zA-Z0-9]/g, '-')}`,
-            idPeminjaman: idVal,
-            noPeminjaman: idVal,
-            kodeAlat,
-            namaAsset,
-            namaTool: namaAsset ? `${namaAsset} (${kodeAlat})` : kodeAlat,
-            kategori,
-            jobsite,
-            peminjam,
-            section,
-            tglPinjam,
-            estimasiKembali,
-            tglRencanaKembali: estimasiKembali,
-            tglRealisasiKembali,
-            status,
-            kondisiAwal,
-            kondisiAkhir,
-            keperluan,
-            keterangan: keperluan
-          };
-        }
-        return r;
-      }).filter((p: PeminjamanItem) => (p.idPeminjaman || p.noPeminjaman || p.kodeAlat) && !this.isDeletedKey('peminjaman', p.idPeminjaman || p.noPeminjaman || ''));
+      const parsedPeminjaman: Array<PeminjamanItem & { _sheetRowIdx: number }> = sheetData.peminjaman
+        .map((r: any, idx: number) => {
+          if (Array.isArray(r)) {
+            const idVal = String(r[0] || '').trim();
+            const kodeAlat = String(r[1] || '').trim();
+            const namaAsset = String(r[2] || '').trim();
+            const kategori = String(r[3] || 'Common Tools').trim();
+            const jobsite = String(r[4] || '').trim(); // Kolom E
+            const peminjam = String(r[5] || '').trim();
+            const section = String(r[6] || '').trim();
+            const tglPinjam = formatCellDate(r[7]);
+            const estimasiKembali = formatCellDate(r[8]);
+            const tglRealisasiKembali = formatCellDate(r[9]);
+            const rawStatus = String(r[10] || '').trim();
+            const status = rawStatus || (tglRealisasiKembali ? 'Kembali' : 'Dipinjam');
+            const kondisiAwal = String(r[11] || 'Baik (Ready for Operation)').trim();
+            const kondisiAkhir = String(r[12] || '').trim();
+            const keperluan = String(r[13] || '').trim();
 
-      // Multi-item loan support: deduplicate by composite loan ID and tool code
-      const uniquePeminjaman = deduplicateByKey(parsedPeminjaman, (p) => `${p.idPeminjaman || p.noPeminjaman || ''}_${p.kodeAlat || ''}`);
+            return {
+              id: `pjm-live-${idx}-${idVal.replace(/[^a-zA-Z0-9]/g, '-')}-${kodeAlat.replace(/[^a-zA-Z0-9]/g, '-')}`,
+              idPeminjaman: idVal,
+              noPeminjaman: idVal,
+              kodeAlat,
+              namaAsset,
+              namaTool: namaAsset ? `${namaAsset} (${kodeAlat})` : kodeAlat,
+              kategori,
+              jobsite,
+              peminjam,
+              section,
+              tglPinjam,
+              estimasiKembali,
+              tglRencanaKembali: estimasiKembali,
+              tglRealisasiKembali,
+              status,
+              kondisiAwal,
+              kondisiAkhir,
+              keperluan,
+              keterangan: keperluan,
+              _sheetRowIdx: idx
+            };
+          }
+          return { ...r, _sheetRowIdx: idx };
+        })
+        .filter((p: PeminjamanItem) => {
+          const loanId = String(p.idPeminjaman || p.noPeminjaman || '').trim();
+          const toolCode = String(p.kodeAlat || '').trim();
+          if (!loanId && !toolCode) return false;
+          const compKey = getPjmCompositeKey(p);
+          // Match composite key first so deleting one tool with a shared ID (e.g. LOAN-IPM-0001) doesn't hide another tool
+          if (this.isDeletedKey('peminjaman', compKey) || this.isDeletedKey('peminjaman-tools', compKey)) {
+            return false;
+          }
+          if (!toolCode && (this.isDeletedKey('peminjaman', loanId) || this.isDeletedKey('peminjaman-tools', loanId))) {
+            return false;
+          }
+          return true;
+        });
 
-      // Merge pending local loans
-      const existingPjmKeys = new Set(uniquePeminjaman.map((p) => `${p.idPeminjaman || p.noPeminjaman || ''}_${p.kodeAlat || ''}`.trim().toLowerCase()).filter(Boolean));
-      const pendingPjm = pending.filter((p) => p.module === 'peminjaman');
-      const finalPeminjaman = [...uniquePeminjaman];
-      for (const p of pendingPjm) {
-        const item = p.data;
-        const itemKey = `${item?.idPeminjaman || item?.noPeminjaman || ''}_${item?.kodeAlat || ''}`.trim().toLowerCase();
-        if (itemKey && !existingPjmKeys.has(itemKey)) {
-          existingPjmKeys.add(itemKey);
-          finalPeminjaman.unshift(p.data);
+      // Multi-item loan support: deduplicate by composite (idPeminjaman, kodeAlat).
+      // If the same (id, kode) pair exists twice (e.g. returned row + duplicate leftover row), prefer the 'Kembali' row.
+      const dedupMap = new Map<string, PeminjamanItem & { _sheetRowIdx: number }>();
+      for (const item of parsedPeminjaman) {
+        const compKey = getPjmCompositeKey(item);
+        if (!compKey) continue;
+        const existing = dedupMap.get(compKey);
+        if (!existing) {
+          dedupMap.set(compKey, item);
         } else {
-          this.removePendingItem('peminjaman', p.key);
+          const existingReturned = (existing.status || '').toLowerCase() === 'kembali' || Boolean(existing.tglRealisasiKembali);
+          const itemReturned = (item.status || '').toLowerCase() === 'kembali' || Boolean(item.tglRealisasiKembali);
+          if (!existingReturned && itemReturned) {
+            dedupMap.set(compKey, item);
+          }
         }
+      }
+      const uniquePeminjaman = Array.from(dedupMap.values());
+
+      // Sort newest loans first (by tglPinjam desc, then latest sheet row index desc)
+      // so newly borrowed tools appear immediately at the top of the table
+      uniquePeminjaman.sort((a, b) => {
+        const dateA = a.tglPinjam || '';
+        const dateB = b.tglPinjam || '';
+        if (dateA !== dateB) return dateB.localeCompare(dateA);
+        return b._sheetRowIdx - a._sheetRowIdx;
+      });
+
+      const finalPeminjaman: PeminjamanItem[] = uniquePeminjaman.map(({ _sheetRowIdx, ...rest }) => rest);
+
+      // Merge pending local loan inserts AND pending status updates (e.g. recent "Kembalikan" action still propagating)
+      const pjmIndexByKey = new Map<string, number>();
+      finalPeminjaman.forEach((p, i) => {
+        const k = getPjmCompositeKey(p);
+        if (k) pjmIndexByKey.set(k, i);
+      });
+
+      const pendingPjm = pending.filter((p) => p.module === 'peminjaman' || p.module === 'peminjaman-tools');
+      const pendingInserts: PeminjamanItem[] = [];
+      const seenPendingInsertKeys = new Set<string>();
+      for (const p of pendingPjm) {
+        const item = p.data as PeminjamanItem;
+        if (!item) continue;
+        const itemKey = getPjmCompositeKey(item);
+        if (!itemKey) continue;
+        const existingIdx = pjmIndexByKey.get(itemKey);
+        if (existingIdx === undefined) {
+          if (!seenPendingInsertKeys.has(itemKey)) {
+            seenPendingInsertKeys.add(itemKey);
+            pendingInserts.push(item);
+          }
+        } else {
+          const sheetRow = finalPeminjaman[existingIdx];
+          const pendingStatus = (item.status || '').trim().toLowerCase();
+          const sheetStatus = (sheetRow.status || '').trim().toLowerCase();
+          // Preserve pending 'Kembali' or edits if the sheet row hasn't updated yet within the 15s pending window
+          const isStatusSynced = pendingStatus === sheetStatus;
+          const isReturnDateSynced = (item.tglRealisasiKembali || '') === (sheetRow.tglRealisasiKembali || '');
+          const isConditionSynced = (item.kondisiAkhir || '') === (sheetRow.kondisiAkhir || '');
+          if (isStatusSynced && isReturnDateSynced && isConditionSynced) {
+            this.removePendingItem(p.module, p.key);
+          } else {
+            finalPeminjaman[existingIdx] = { ...sheetRow, ...item };
+          }
+        }
+      }
+      if (pendingInserts.length > 0) {
+        finalPeminjaman.unshift(...pendingInserts);
       }
 
       const oldPeminjaman = this.getPeminjaman();
       if (
         oldPeminjaman.length !== finalPeminjaman.length ||
-        (oldPeminjaman[0]?.idPeminjaman || oldPeminjaman[0]?.noPeminjaman) !== (finalPeminjaman[0]?.idPeminjaman || finalPeminjaman[0]?.noPeminjaman) ||
         JSON.stringify(oldPeminjaman) !== JSON.stringify(finalPeminjaman)
       ) {
         this.savePeminjaman(finalPeminjaman);
@@ -1111,20 +1247,14 @@ export class StorageService {
         }
       }
 
-      // Safeguard: Preserve recent local items from oldBast that have not yet arrived from spreadsheet pull
       const oldBast = this.getBast();
-      const finalKeys = new Set(finalBast.map(getBastKey).filter(Boolean));
-      for (const oldItem of oldBast) {
-        if (!oldItem) continue;
-        const key = getBastKey(oldItem);
-        if (key && !finalKeys.has(key) && !this.isDeletedKey('bast', key) && !this.isDeletedKey('ba-serah-terima', key)) {
-          finalKeys.add(key);
-          finalBast.unshift(oldItem);
-        }
+      if (
+        oldBast.length !== finalBast.length ||
+        JSON.stringify(oldBast) !== JSON.stringify(finalBast)
+      ) {
+        this.saveBast(finalBast);
+        changed = true;
       }
-
-      this.saveBast(finalBast);
-      changed = true;
       counts.bastCount = finalBast.length;
     }
 
@@ -1147,18 +1277,25 @@ export class StorageService {
     const logs = this.getSyncLogs();
     logs.unshift(log);
     // keep maximum 50 logs
-    localStorage.setItem(STORAGE_KEYS.SYNC_LOGS, JSON.stringify(logs.slice(0, 50)));
+    this.saveJsonSafe(STORAGE_KEYS.SYNC_LOGS, logs.slice(0, 50));
   }
 
   // Bulk reset database
   static resetAllData(): void {
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
-    localStorage.setItem(STORAGE_KEYS.ASSETS, JSON.stringify(INITIAL_ASSETS));
-    localStorage.setItem(STORAGE_KEYS.TOOLBOXES, JSON.stringify(INITIAL_TOOLBOXES));
-    localStorage.setItem(STORAGE_KEYS.PEMINJAMAN, JSON.stringify(INITIAL_PEMINJAMAN));
-    localStorage.setItem(STORAGE_KEYS.PENGADAAN, JSON.stringify(INITIAL_PENGADAAN));
-    localStorage.setItem(STORAGE_KEYS.KERUSAKAN, JSON.stringify(INITIAL_BA_KERUSAKAN));
-    localStorage.setItem(STORAGE_KEYS.OSR, JSON.stringify(INITIAL_OSR));
-    localStorage.setItem(STORAGE_KEYS.BAST, JSON.stringify(INITIAL_BA_SERAH_TERIMA));
+    this._assetsMemoryCache = INITIAL_ASSETS;
+    this._toolboxesMemoryCache = INITIAL_TOOLBOXES;
+    this._peminjamanMemoryCache = INITIAL_PEMINJAMAN;
+    this._pengadaanMemoryCache = INITIAL_PENGADAAN;
+    this._kerusakanMemoryCache = INITIAL_BA_KERUSAKAN;
+    this._osrMemoryCache = INITIAL_OSR;
+    this._bastMemoryCache = INITIAL_BA_SERAH_TERIMA;
+    this.saveJsonSafe(STORAGE_KEYS.USERS, INITIAL_USERS);
+    this.saveJsonSafe(STORAGE_KEYS.ASSETS, INITIAL_ASSETS);
+    this.saveJsonSafe(STORAGE_KEYS.TOOLBOXES, INITIAL_TOOLBOXES);
+    this.saveJsonSafe(STORAGE_KEYS.PEMINJAMAN, INITIAL_PEMINJAMAN);
+    this.saveJsonSafe(STORAGE_KEYS.PENGADAAN, INITIAL_PENGADAAN);
+    this.saveJsonSafe(STORAGE_KEYS.KERUSAKAN, INITIAL_BA_KERUSAKAN);
+    this.saveJsonSafe(STORAGE_KEYS.OSR, INITIAL_OSR);
+    this.saveJsonSafe(STORAGE_KEYS.BAST, INITIAL_BA_SERAH_TERIMA);
   }
 }

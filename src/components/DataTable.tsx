@@ -156,10 +156,11 @@ export const DataTable: React.FC<DataTableProps> = ({
 
   // Pagination
   const totalPages = Math.ceil(filteredData.length / pageSize) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedData = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (safeCurrentPage - 1) * pageSize;
     return filteredData.slice(start, start + pageSize);
-  }, [filteredData, currentPage, pageSize]);
+  }, [filteredData, safeCurrentPage, pageSize]);
 
   // Export CSV
   const handleExportCsv = () => {
@@ -504,21 +505,24 @@ export const DataTable: React.FC<DataTableProps> = ({
                     {/* Actions Column */}
                     <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
-                        {onReturn && (
-                          <button
-                            type="button"
-                            onClick={() => onReturn(row)}
-                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
-                              row.status === 'Kembali'
-                                ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
-                                : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-600 text-white'
-                            }`}
-                            title={row.status === 'Kembali' ? 'Alat Sudah Kembali (Klik untuk perbarui data)' : 'Kembalikan Alat ke Tool Room'}
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>{row.status === 'Kembali' ? 'Kembali' : 'Kembalikan'}</span>
-                          </button>
-                        )}
+                        {onReturn && (() => {
+                          const isReturned = (row.status || '').trim().toLowerCase() === 'kembali';
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => onReturn(row)}
+                              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
+                                isReturned
+                                  ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
+                                  : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-600 text-white'
+                              }`}
+                              title={isReturned ? 'Alat Sudah Kembali (Klik untuk perbarui data)' : 'Kembalikan Alat ke Tool Room'}
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>{isReturned ? 'Kembali' : 'Kembalikan'}</span>
+                            </button>
+                          );
+                        })()}
 
                         {onView && (
                           <button

@@ -318,9 +318,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // 4. ALAT DIPINJAM (Modul: "Peminjaman Tools")
   // ==============================================================
   const totalPeminjaman = peminjaman.length;
-  const pjmDipinjam = peminjaman.filter((p) => p.status === 'Dipinjam').length;
-  const pjmTerlambat = peminjaman.filter((p) => p.status === 'Terlambat').length;
-  const pjmKembali = peminjaman.filter((p) => p.status === 'Kembali').length;
+  const pjmDipinjam = peminjaman.filter((p) => (p.status || 'Dipinjam').trim().toLowerCase() === 'dipinjam').length;
+  const pjmTerlambat = peminjaman.filter((p) => (p.status || '').trim().toLowerCase() === 'terlambat').length;
+  const pjmKembali = peminjaman.filter((p) => (p.status || '').trim().toLowerCase() === 'kembali').length;
   const activeLoans = pjmDipinjam + pjmTerlambat;
 
   const peminjamanStatusItems = [
@@ -1480,7 +1480,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {ALL_JOBSITES.map((site) => {
                   const siteAssets = assets.filter((a) => a.jobsite === site);
                   const siteBaik = siteAssets.filter((a) => a.kondisiAwal?.toLowerCase().includes('baik')).length;
-                  const sitePjm = peminjaman.filter((p) => p.jobsite === site && p.status === 'Dipinjam').length;
+                  const sitePjm = peminjaman.filter((p) => p.jobsite === site && (p.status || 'Dipinjam').trim().toLowerCase() === 'dipinjam').length;
 
                   return (
                     <tr key={site} className="hover:bg-emerald-50/40 transition-colors">

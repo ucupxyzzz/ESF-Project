@@ -16,7 +16,7 @@ export class AppsScriptSyncService {
     }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
 
     try {
       if (!silent) {
@@ -30,7 +30,6 @@ export class AppsScriptSyncService {
 
       const response = await fetch(fetchUrl.toString(), {
         method: 'GET',
-        headers: { 'Accept': 'application/json' },
         signal: controller.signal
       });
 
@@ -45,21 +44,25 @@ export class AppsScriptSyncService {
         // Parse and store directly into all 7 local modules with exact column indices
         const counts = StorageService.parseAndStoreSpreadsheetData(resJson.data);
 
-        config.lastSyncTime = new Date().toISOString();
-        config.lastSyncStatus = 'success';
-        config.lastSyncMessage = `Sinkronisasi berhasil: ${counts.assetCount} Asset, ${counts.toolboxCount} Toolbox, ${counts.peminjamanCount} Peminjaman dimuat.`;
-        StorageService.saveSyncConfig(config);
+        try {
+          config.lastSyncTime = new Date().toISOString();
+          config.lastSyncStatus = 'success';
+          config.lastSyncMessage = `Sinkronisasi berhasil: ${counts.assetCount} Asset, ${counts.toolboxCount} Toolbox, ${counts.peminjamanCount} Peminjaman dimuat.`;
+          StorageService.saveSyncConfig(config);
 
-        if (counts.hasChanged && !silent) {
-          StorageService.addSyncLog({
-            id: `log-${Date.now()}`,
-            timestamp: new Date().toISOString(),
-            action: 'PULL',
-            module: 'ALL',
-            jobsite: 'Spreadsheet Sync',
-            status: 'SUCCESS',
-            detail: `Perubahan terdeteksi dari Spreadsheet: ${counts.assetCount} Asset, ${counts.toolboxCount} Toolbox, ${counts.peminjamanCount} Peminjaman dimuat.`
-          });
+          if (counts.hasChanged && !silent) {
+            StorageService.addSyncLog({
+              id: `log-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              action: 'PULL',
+              module: 'ALL',
+              jobsite: 'Spreadsheet Sync',
+              status: 'SUCCESS',
+              detail: `Perubahan terdeteksi dari Spreadsheet: ${counts.assetCount} Asset, ${counts.toolboxCount} Toolbox, ${counts.peminjamanCount} Peminjaman dimuat.`
+            });
+          }
+        } catch (metaErr) {
+          console.warn('Sync metadata write notice:', metaErr);
         }
 
         return {
@@ -161,15 +164,6 @@ export class AppsScriptSyncService {
     }
 
     try {
-      const payload = {
-        action: action,
-        module: scriptModule,
-        userRole: user.role,
-        jobsite: user.jobsite,
-        username: user.username,
-        data: itemData
-      };
-
       const primaryKey =
         scriptModule === 'osr'
           ? (itemData.noOsr || itemData.noRegistrasi || itemData.id || '')
@@ -180,10 +174,24 @@ export class AppsScriptSyncService {
           : scriptModule === 'pengadaan'
           ? (itemData.noPengadaan || itemData.noPoPr || itemData.id || '')
           : scriptModule === 'peminjaman'
-          ? (itemData.idPeminjaman || itemData.noPeminjaman || itemData.id || '')
+          ? (() => {
+              const idPart = (itemData.idPeminjaman || itemData.noPeminjaman || '').trim();
+              const codePart = (itemData.kodeAlat || '').trim();
+              return idPart && codePart ? `${idPart}_${codePart}` : (idPart || codePart || itemData.id || '');
+            })()
           : scriptModule === 'toolboxes'
           ? (itemData.noToolbox || itemData.id || '')
           : (itemData.noRegistrasi || itemData.id || '');
+
+      const payload = {
+        action: action,
+        module: scriptModule,
+        key: primaryKey,
+        userRole: user.role,
+        jobsite: user.jobsite,
+        username: user.username,
+        data: itemData
+      };
 
       // Single Reliable Transmission (POST with fallback only if network throws exception)
       // Never send POST and GET in parallel to prevent duplicate rows

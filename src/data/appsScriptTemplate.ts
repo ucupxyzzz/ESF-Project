@@ -281,6 +281,24 @@ function removeDuplicateRowsByKey(sheet, primaryKey, keepRowIndex) {
   const cleanKey = String(primaryKey).trim().toLowerCase();
   if (!cleanKey || cleanKey === '-' || cleanKey === 'item') return;
   const data = sheet.getDataRange().getValues();
+
+  // Dukungan kunci gabungan (misal: "ID-PEMINJAMAN_KODE-ALAT") agar tidak menghapus alat lain dengan ID sama
+  if (cleanKey.includes('_')) {
+    const parts = cleanKey.split('_');
+    const partA = parts[0].trim();
+    const partB = parts[1].trim();
+    for (let i = data.length - 1; i >= 1; i--) {
+      const rowNum = i + 1;
+      if (rowNum === keepRowIndex) continue;
+      const colA = String(data[i][0] || "").trim().toLowerCase();
+      const colB = String(data[i][1] || "").trim().toLowerCase();
+      if (colA === partA && colB === partB) {
+        sheet.deleteRow(rowNum);
+      }
+    }
+    return;
+  }
+
   for (let i = data.length - 1; i >= 1; i--) {
     const rowNum = i + 1;
     if (rowNum === keepRowIndex) continue;
