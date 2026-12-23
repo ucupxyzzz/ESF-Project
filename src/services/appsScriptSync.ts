@@ -2,11 +2,25 @@ import { StorageService } from './storage';
 import { User } from '../types';
 
 export class AppsScriptSyncService {
+  private static _inFlightPull: Promise<{ success: boolean; message: string; data?: any; hasChanged?: boolean }> | null = null;
+
   /**
    * Pull all data from Google Apps Script Web App
    * @param silent Jika true, proses sinkronisasi berjalan hening di background tanpa memicu status loading yang mengganggu UI
    */
   static async pullDataFromSheet(silent: boolean = false): Promise<{ success: boolean; message: string; data?: any; hasChanged?: boolean }> {
+    if (this._inFlightPull) {
+      return this._inFlightPull;
+    }
+
+    const promise = this._executePull(silent).finally(() => {
+      this._inFlightPull = null;
+    });
+    this._inFlightPull = promise;
+    return promise;
+  }
+
+  private static async _executePull(silent: boolean): Promise<{ success: boolean; message: string; data?: any; hasChanged?: boolean }> {
     const config = StorageService.getSyncConfig();
     if (!config.webAppUrl || !config.webAppUrl.trim().startsWith('http')) {
       return {
@@ -30,6 +44,8 @@ export class AppsScriptSyncService {
 
       const response = await fetch(fetchUrl.toString(), {
         method: 'GET',
+        redirect: 'follow',
+        cache: 'no-store',
         signal: controller.signal
       });
 
@@ -76,6 +92,7 @@ export class AppsScriptSyncService {
       }
     } catch (err: any) {
       clearTimeout(timeoutId);
+      console.warn('[ESF Auto-Sync] Pull gagal:', err?.name, err?.message || err);
       if (!silent) {
         config.lastSyncStatus = 'error';
         config.lastSyncMessage = `Gagal sinkron: ${err.message || 'CORS / Network error'}`;

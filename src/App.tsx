@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   User,
   SheetModule,
@@ -152,8 +152,12 @@ export default function App() {
     }
   }, [currentUser]);
 
-  // Reload data from local storage
-  const reloadAllData = () => {
+  // Track last rendered StorageService version so React StrictMode or concurrent fetches never leave stale state
+  const lastDataVersionRef = useRef<number>(StorageService.getDataVersion());
+
+  // Reload data from local storage / memory cache
+  const reloadAllData = useCallback(() => {
+    lastDataVersionRef.current = StorageService.getDataVersion();
     setAssets(StorageService.getAssets());
     setToolboxes(StorageService.getToolboxes());
     setPeminjaman(StorageService.getPeminjaman());
@@ -161,7 +165,17 @@ export default function App() {
     setKerusakan(StorageService.getKerusakan());
     setOsr(StorageService.getOsr());
     setBast(StorageService.getBast());
-  };
+  }, []);
+
+  // Subscribe to any background StorageService updates (including pulls initiated before remount)
+  useEffect(() => {
+    if (StorageService.getDataVersion() !== lastDataVersionRef.current) {
+      reloadAllData();
+    }
+    return StorageService.subscribe(() => {
+      reloadAllData();
+    });
+  }, [reloadAllData]);
 
   // Login handler
   const handleLoginSuccess = (user: User) => {
@@ -224,7 +238,7 @@ export default function App() {
       isFetching = true;
       try {
         const res = await AppsScriptSyncService.pullDataFromSheet(true);
-        if (isMounted && res.success && res.hasChanged) {
+        if (isMounted && res.success && (res.hasChanged || StorageService.getDataVersion() !== lastDataVersionRef.current)) {
           reloadAllData();
         }
       } catch (err) {
@@ -254,7 +268,7 @@ export default function App() {
       window.removeEventListener('focus', handleFocusOrVisible);
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
-  }, [currentUser]);
+  }, [currentUser, reloadAllData]);
 
   // Filtered dataset per module according to STEP 3:
   // Populasi Asset (kolom H: jobsite)

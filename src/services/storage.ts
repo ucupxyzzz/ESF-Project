@@ -272,6 +272,30 @@ export class StorageService {
   private static _bastMemoryCache: BaSerahTerimaItem[] | null = null;
   private static _syncConfigCache: SyncConfig | null = null;
   private static _attachmentCache: Map<string, string> = new Map();
+  private static _dataVersion = 0;
+  private static _listeners: Set<() => void> = new Set();
+
+  static getDataVersion(): number {
+    return this._dataVersion;
+  }
+
+  static subscribe(listener: () => void): () => void {
+    this._listeners.add(listener);
+    return () => {
+      this._listeners.delete(listener);
+    };
+  }
+
+  private static notifyDataChanged(): void {
+    this._dataVersion += 1;
+    this._listeners.forEach((listener) => {
+      try {
+        listener();
+      } catch (err) {
+        console.warn('StorageService listener error:', err);
+      }
+    });
+  }
 
   private static saveJsonSafe(key: string, data: any): boolean {
     try {
@@ -1259,6 +1283,9 @@ export class StorageService {
     }
 
     counts.hasChanged = changed;
+    if (changed) {
+      this.notifyDataChanged();
+    }
     return counts;
   }
 
@@ -1297,5 +1324,6 @@ export class StorageService {
     this.saveJsonSafe(STORAGE_KEYS.KERUSAKAN, INITIAL_BA_KERUSAKAN);
     this.saveJsonSafe(STORAGE_KEYS.OSR, INITIAL_OSR);
     this.saveJsonSafe(STORAGE_KEYS.BAST, INITIAL_BA_SERAH_TERIMA);
+    this.notifyDataChanged();
   }
 }
